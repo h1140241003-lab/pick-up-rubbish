@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SDGs不塑永續 -淨灘</title>
+  <style>
+    :root{
+      --header-height:72px;
+      --sand-color:#f2d29b;
+      --sea-color:#6fc3e6;
+      --sky-color:#a8e6ff;
+      font-family: "Noto Sans TC", system-ui, -apple-system, "Helvetica Neue", Arial;
+    }
+    html,body{height:100%;margin:0}
+    body{
+      background: linear-gradient(to bottom, var(--sky-color) 0%, var(--sea-color) 40%, var(--sand-color) 55%, var(--sand-color) 100%);
+      overflow:hidden;
+    }
+
+    header{
+      position:fixed; left:12px; top:10px; z-index:1000; display:flex; align-items:center; gap:24px;
+    }
+    h1{
+      margin:0; font-size:28px; font-weight:800; letter-spacing:0.5px;
+    }
+    .hud{
+      position:fixed; right:12px; top:10px; z-index:1000; text-align:right; font-weight:700;
+    }
+    .hud .score{font-size:18px}
+    .hud .left{font-weight:500; font-size:14px}
+
+    .play-area{ position:absolute; inset:0; padding-top:var(--header-height); }
+
+    .beach-zone{
+      position:absolute; left:0; right:0; bottom:0; height:52%;
+      background-image: radial-gradient(circle at 20% 20%, rgba(255,255,255,0.06) 0 2px, transparent 2px), radial-gradient(circle at 80% 80%, rgba(255,255,255,0.04) 0 3px, transparent 3px);
+      box-shadow: inset 0 12px 30px rgba(0,0,0,0.08);
+      overflow:hidden;
+    }
+
+    .trash{
+      position:absolute; user-select:none; cursor:pointer;
+      transform-origin:center center;
+      transition: transform 200ms ease, opacity 250ms ease;
+      display:flex; align-items:center; justify-content:center;
+      font-size:22px; text-shadow: 0 1px 0 rgba(255,255,255,0.3);
+      animation: float ease-in-out infinite;
+    }
+
+    .trash.small{width:36px;height:36px;font-size:20px}
+    .trash.medium{width:56px;height:56px;font-size:34px}
+    .trash.large{width:80px;height:80px;font-size:44px}
+
+    .trash.removed{opacity:0; transform:scale(0.6) rotate(0deg)}
+
+    @keyframes float {
+      0% { transform: translateY(0) rotate(var(--rot)); }
+      50% { transform: translateY(-10px) rotate(calc(var(--rot) + 5deg)); }
+      100% { transform: translateY(0) rotate(var(--rot)); }
+    }
+
+    .modal{
+      position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.35); z-index:2000; visibility:hidden; opacity:0; transition:opacity 180ms ease, visibility 180ms;
+    }
+    .modal.show{visibility:visible; opacity:1}
+    .dialog{
+      background:white; padding:28px; border-radius:12px; min-width:320px; text-align:center; box-shadow:0 12px 40px rgba(0,0,0,0.25);
+    }
+    .dialog h2{margin:0 0 12px; font-size:22px}
+    .dialog p{margin:0 0 18px}
+    .btn{padding:10px 16px; border-radius:8px; border:none; font-weight:700; cursor:pointer}
+    .btn.primary{background:#2a9d8f; color:white}
+    .btn.ghost{background:#f0f0f0}
+
+    footer{position:fixed; left:12px; bottom:10px; font-size:13px; color:#333}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>SDGs不塑永續 -淨灘</h1>
+  </header>
+
+  <div class="hud">
+    <div class="score">分數：<span id="score">0</span></div>
+    <div class="left">剩餘：<span id="leftCount">50</span></div>
+  </div>
+
+  <div class="play-area">
+    <div class="beach-zone" id="beach"></div>
+  </div>
+
+  <div class="modal" id="modal">
+    <div class="dialog">
+      <h2 id="modalTitle">任務成功</h2>
+      <p id="modalMsg">你已完成淨灘！</p>
+      <div style="display:flex; gap:12px; justify-content:center; margin-top:8px">
+        <button class="btn primary" id="nextBtn">前往下一關</button>
+        <button class="btn ghost" id="restartBtn">重新開始</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>點擊海灘上的垃圾即可撿取，飄動的垃圾分數更高！</footer>
+
+  <script>
+    (function(){
+      const BEACH = document.getElementById('beach');
+      const SCORE_EL = document.getElementById('score');
+      const LEFT_EL = document.getElementById('leftCount');
+      const MODAL = document.getElementById('modal');
+      const MODAL_TITLE = document.getElementById('modalTitle');
+      const MODAL_MSG = document.getElementById('modalMsg');
+      const NEXT_BTN = document.getElementById('nextBtn');
+      const RESTART_BTN = document.getElementById('restartBtn');
+
+      const TRASH_TYPES = [
+        {label:'保特瓶', emoji:'🧴'},
+        {label:'紙類', emoji:'📄'},
+        {label:'餐盒', emoji:'🍱'},
+        {label:'塑膠袋', emoji:'🛍️'},
+        {label:'保麗龍', emoji:'🧊'},
+        {label:'飲料杯', emoji:'🥤'},
+        {label:'其他', emoji:'🪸'}
+      ];
+
+      let score = 0;
+      let left = 50;
+
+      function rand(min,max){return Math.random()*(max-min)+min}
+
+      function createTrash(id){
+        const item = document.createElement('div');
+        item.className = 'trash';
+        const t = TRASH_TYPES[Math.floor(Math.random()*TRASH_TYPES.length)];
+
+        const r = Math.random();
+        let sizeClass = 'small';
+        let points = 1;
+        if(r>0.8){ sizeClass='large'; points=5 }
+        else if(r>0.4){ sizeClass='medium'; points=3 }
+        item.classList.add(sizeClass);
+
+        // 飄動機率 30%
+        const floating = Math.random()<0.3;
+        if(floating){
+          item.style.animationDuration = rand(2,4)+'s';
+          item.style.animationDelay = rand(0,3)+'s';
+          // 飄動垃圾分數加倍
+          points *= 2;
+        } else {
+          item.style.animation = 'none';
+        }
+
+        item.dataset.points = points;
+        item.dataset.name = t.label;
+        item.dataset.id = id;
+        item.title = `${t.label} (分數 ${points})`;
+
+        item.textContent = t.emoji;
+        const rot = Math.floor(rand(-70,70));
+        item.style.setProperty('--rot', rot+'deg');
+        const leftPct = Math.floor(rand(2,94));
+        const topPct = Math.floor(rand(6,86));
+        item.style.left = leftPct + '%';
+        item.style.top = topPct + '%';
+
+        item.addEventListener('click', function(){
+          if(item.classList.contains('removed')) return;
+          item.classList.add('removed');
+          score += points;
+          left -= 1;
+          updateHud();
+          setTimeout(()=>{ item.remove(); checkFinish(); }, 220);
+        });
+
+        return item;
+      }
+
+      function populate(){
+        BEACH.innerHTML='';
+        score = 0; left = 50; updateHud();
+        for(let i=0;i<50;i++){
+          BEACH.appendChild(createTrash(i));
+        }
+      }
+
+      function updateHud(){
+        SCORE_EL.textContent = score;
+        LEFT_EL.textContent = left;
+      }
+
+      function checkFinish(){
+        if(left<=0){
+          MODAL_TITLE.textContent = '任務成功';
+          MODAL_MSG.textContent = `總分：${score} 分。恭喜你淨灘完畢！`;
+          MODAL.classList.add('show');
+        }
+      }
+
+      NEXT_BTN.onclick = ()=>{ MODAL.classList.remove('show'); populate(); };
+      RESTART_BTN.onclick = ()=>{ MODAL.classList.remove('show'); populate(); };
+
+      populate();
+    })();
+  </script>
+</body>
+</html>
